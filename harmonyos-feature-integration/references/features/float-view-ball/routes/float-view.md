@@ -97,6 +97,10 @@ private async createWindow(): Promise<void> {
 - 注册监听失败会尝试退订并抛出错误。页面加载或启动失败时保留控制器，不重复 create；根据实际状态重试启动，或停止并清理本次监听。启动前准备失败不能假定一定会收到 STOPPED，需在放弃该实例时退订并清空引用。
 - 资产独占管理该控制器的监听，无参数 off 会取消对应事件的全部监听；业务使用可选回调，不另建独立监听所有者。
 
+### 窗页面数据共享
+
+沿用工程的状态管理版本：**V1** 使用 LocalStorage 时，将同一实例传给 `setUIContent`／`startFloatView` 的 storage 参数，接收页使用 `@Entry({ useSharedStorage: true })`、`@Component` 和 `@LocalStorageLink`；`@StorageLink` 只绑定 AppStorage。**V2** 使用 `@ComponentV2`，业务入口与窗页面引用同一个 `@ObservedV2` 业务模型，通过 `@Trace` 字段更新 UI，无需传 LocalStorage，也无需 useSharedStorage。优先复用现有 VM，不分别创建实例或复制成另一份页面状态。
+
 ### 宿主页面与功能组件
 
 功能模块可以只导出普通 `@Component`，由宿主 HAP 的 `@Entry` 页面承载。将下文的 `FloatViewContent` 放在功能模块或宿主组件目录，宿主页面导入后使用：
@@ -329,26 +333,27 @@ export struct FloatViewBreakpointSizer {
 
 仅从闪控窗中的用户点击触发恢复，且窗口需处于 STARTED 状态。传入的是 `Record<string, Object>` 类型的 wantParameters，用于主窗口 `onNewWant` 处理业务路由，不是闪控球接口的 Want：
 
-```
-// 在闪控窗页面的用户点击回调中调用。
-FloatViewController.restoreMainWindow().catch((err: BusinessError) => {
-  console.error(`Restore main window failed: ${err.code}, ${err.message}`);
-});
-```
+不需要业务参数时直接调用 `restoreMainWindow()`；携参数的成功／失败处理见下方片段。
 
-需要路由参数时调用 `FloatViewController.restoreMainWindow(wantParameters)`。主窗口处于 PAUSED 生命周期或多任务状态时可能失败；保留窗口业务状态，不改为后台自动拉起。
+Home 返回桌面、主应用退后台后，只要闪控窗仍处于 STARTED 且用户点击了闪控窗，即可尝试通过 restoreMainWindow 将主窗口恢复到前台并传递参数；不要仅因应用处于后台而拦截此调用。主窗口已在前台时，接口抬升其窗口层级。普通退后台与 PAUSED／多任务界面不是同一条件；后两者仍受平台限制，失败按 1300032 处理。恢复失败保留窗与业务数据，允许用户再次点击重试，不自动循环调用。
 
 ### 在 onNewWant 中接收参数并处理导航
 
 恢复主窗口只负责将主窗口带到前台，业务页面跳转需在原有 `EntryAbility.onNewWant` 和页面导航逻辑中处理。闪控窗点击时传入业务标识，主窗口从 `want.parameters` 读取同名字段：
 
 ```
-// 在闪控窗的用户点击回调中，itemId 为当前业务数据的标识。
-const wantParameters: Record<string, Object> = { itemId: itemId };
-FloatViewController.restoreMainWindow(wantParameters).catch((err: BusinessError) => {
-  console.error(`Restore main window failed: ${err.code}, ${err.message}`);
+// 放入现有用户点击入口，itemId 为实际业务标识。
+const params: Record<string, Object> = {};
+params['itemId'] = itemId;
+FloatViewController.restoreMainWindow(params).then(() => {
+  // 恢复成功，导航由 onNewWant 处理，不在此重复跳转。
+}).catch((err: BusinessError) => {
+  console.error(`Restore failed: ${err.code}, ${err.message}`);
+  // 沿用工程的失败提示，保留窗口与数据，允许用户重试。
 });
 ```
+
+Record 的固定键使用字符串字面量，也可写为 `{ 'itemId': itemId }`。已有点击锁时在操作结束后解除。
 
 在 EntryAbility 中导入 `Want`，将以下处理合入已有 onNewWant，不覆盖其他启动来源的处理：
 
@@ -358,13 +363,12 @@ import { Want } from '@kit.AbilityKit';
 onNewWant(want: Want): void {
   const itemId = want.parameters?.itemId;
   if (typeof itemId === 'string' && itemId.length > 0) {
-    // 通过事件监听或应用全局UI状态存储AppStorageV2等其他方式方式进行具体页面跳转
-    this.context.eventHub.emit('openBusinessDetail', itemId);
+    // 在此校验业务标识，并调用工程已有的详情导航入口。
   }
 }
 ```
 
-例如，主页面使用同一 UIAbilityContext 的 eventHub 监听该事件，校验标识对应的数据存在且可访问后，通过工程现有 Router 或 Navigation 打开详情。`itemId` 和事件名替换为实际业务约定。监听需在发送事件前就绪，页面销毁时用原回调退订；尚未就绪时由已有状态管理暂存导航请求，待页面就绪后消费。参数缺失或无效时沿用原有入口逻辑，不跳转到无效页面。
+将参数处理合入工程已有的 Want 分发方法（如 processWantData），复用其 Router／Navigation 封装，不覆盖其他启动来源。成功恢复不代表详情已打开，导航失败由原导航流程处理；导航尚未就绪时才按工程已有机制暂存请求，不默认新增 AppStorage、页面 Watch 或另一套路由状态。
 
 如果业务要求进入详情时结束闪控窗，可在确认有效参数后调用 `FloatViewController.stopFloatView()` 并处理失败；STOPPED 负责监听和控制器清理。停止窗口是业务选择，不作为恢复主窗口的默认动作，也不因收到 onNewWant 自动重新创建窗口。
 

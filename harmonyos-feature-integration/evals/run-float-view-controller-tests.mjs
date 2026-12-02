@@ -52,6 +52,7 @@ env.permissionError = failure;
 assert.equal(await requestFloatViewPermission(permissionContext), false);
 env.permissionError = null;
 let failPage = false, failStop = false;
+let restoreFailure;
 const controller = {
   onStateChange(cb) { callbacks.set('state', cb); },
   onLimitsChange(cb) { callbacks.set('limits', cb); },
@@ -63,7 +64,7 @@ const controller = {
   async setWindowSize(size) { calls.push(['size', size]); },
   async start() { calls.push(['start']); },
   async switchTemplate(property) { calls.push(['template', property]); },
-  async restoreMainWindow(params) { calls.push(['restore', params]); },
+  async restoreMainWindow(params) { calls.push(['restore', params]); if (restoreFailure) throw restoreFailure; },
   getWindowProperties() { return { windowId: 123 }; },
   async stop() { if (failStop) throw failure; calls.push(['stop']); }
 };
@@ -113,6 +114,10 @@ assert.equal(limitsSeen, size); assert.equal(rectSeen, size);
 const property = { templateType: 2, size }, params = { route: 'details' };
 await C.switchTemplate(property); assert.equal(calls.at(-1)[1], property);
 await C.restoreMainWindow(params); assert.equal(calls.at(-1)[1], params);
+restoreFailure = Object.assign(new Error('Restore rejected'), { code: 1300032 });
+await assert.rejects(C.restoreMainWindow(params), error => error === restoreFailure && error.code === 1300032);
+assert.equal(C.floatViewController, controller);
+restoreFailure = undefined;
 failStop = true;
 await assert.rejects(C.stopFloatView(), { name: 'Error', message: 'Stop float view failed' });
 assert.equal(C.floatViewController, controller);

@@ -32,7 +32,7 @@ const size: window.Size = { width: limits.maxSize.width, height: limits.maxSize.
 await FloatViewBallController.prepare(viewConfig, ballConfig, 'pages/FloatViewPage', size);
 ```
 
-页面路径替换为实际宿主 pages profile 中已注册的页面。`prepare` 依次创建窗、球并注册监听，再等待窗页面加载和尺寸设置完成，不启动任何一端。需要共享状态时传入第 5 个参数 LocalStorage。
+页面路径替换为实际宿主 pages profile 中已注册的页面。`prepare` 依次创建窗、球并注册监听，再等待窗页面加载和尺寸设置完成，不启动任何一端。数据共享按[窗路线](float-view.md#窗页面数据共享)处理；使用 LocalStorage 时传入 prepare 的第 5 个参数。
 
 第 6 个参数为可选 `FloatViewBallCallbacks`，包含 `onViewStateChange`、`onBallStateChange`、`onLimitsChange` 和 `onRectChange`。业务通过它们更新显示状态、记录终态并释放自己的订阅；自行处理回调异常。球端不传点击回调或 Want。
 

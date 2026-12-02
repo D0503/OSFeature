@@ -45,7 +45,8 @@ export async function runDeveco(args, cwd) {
     command = process.execPath
     prefix = [entry]
   }
-  return executeBuildStage({ command, args: [...prefix, ...args] }, cwd, process.env)
+  // Keep machine-readable output free of the CLI's post-command update notices.
+  return executeBuildStage({ command, args: [...prefix, ...args] }, cwd, { ...process.env, DEVECO_CLI_SKIP_VERSION_CHECK: "1" })
 }
 
 function nodes(tree) {

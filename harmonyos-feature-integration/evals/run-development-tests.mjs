@@ -333,6 +333,19 @@ await assert.rejects(verifyDevelopment({ project: root, output: join(root, "sr-m
 await writeFile(join(root, "not-png.txt"), "text")
 await assert.rejects(verifyDevelopment({ project: root, output: join(root, "sr-manual"), resume: manualRun.runId, importScreenshot: [join(root, "not-png.txt")] }, physicalOptions), /PNG/)
 const notices = "New cli version 1.3.9 available\nNew docs version 1.3.9 available, run `devecocli docs update` to upgrade"
+const deviceJson = { name: "测试手机", deviceType: "phone", isEmulator: false }
+for (const output of [
+  JSON.stringify(deviceJson),
+  `${JSON.stringify(deviceJson)}\r\n\r\n${notices}\r\n`,
+  `\u001b[33mNew cli version 1.3.12 available, run \`devecocli update\` to update\u001b[0m\r\n${JSON.stringify(deviceJson)}`,
+  `${notices}\n${JSON.stringify(deviceJson)}\n${notices}`,
+]) assert.deepEqual(parseDevecoJson(output, "device"), deviceJson)
+for (const output of [
+  `${JSON.stringify(deviceJson)}\nERROR: device disconnected`,
+  `${notices}\n{"name":`,
+  `${JSON.stringify(deviceJson)}\n${JSON.stringify(deviceJson)}\n${notices}`,
+  `${notices}\n{"error":"permission denied"}`,
+]) assert.throws(() => parseDevecoJson(output, "device"), /设备信息输出解析失败/)
 const tree = [{ attributes: { id: "home-page", text: '中文 [括号] 和 "引号"', bounds: "[0,0][100,100]" } }]
 for (const output of [JSON.stringify(tree), `${JSON.stringify(tree)}\n${notices}`, `\u001b[33m${notices}\u001b[0m\n- Dumping layout…\n${JSON.stringify(tree)}`]) {
   assert.deepEqual(parseDevecoJson(output, "layout"), tree)
